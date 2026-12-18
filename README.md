@@ -6,7 +6,9 @@ It fetches public quotes, ranks them by realized volatility, collects market hea
 
 The brief is framed for **Sabio Trade** (the main prop account, where most of the note belongs) and a **small Phantom-wallet crypto sleeve** for BTC, SOL, and HYPE. Phantom and Sabio Trade are labels for the reader. This project does not connect to either one.
 
-**This agent does not place live orders.** It has no broker client, no exchange client, and no wallet execution code. It does not sign transactions or send them. Every saved brief says the same thing. Use it for education and research only.
+**The research agent in `bot/` does not place orders.** It has no broker client and it does not sign transactions. Every saved brief says the same thing.
+
+`propr/` is a separate connector for the [Propr trading API](https://www.propr.xyz/developers). It defaults to the free Beta sandbox and to dry-run, so a normal run does not POST an order. Live orders also need `PROPR_ENV=live`, `PROPR_ALLOW_LIVE=YES`, and an API key that starts with `pk_live_`.
 
 ## What it watches
 
@@ -118,6 +120,104 @@ Oil and geopolitics outlets:
 
 - Reuters and OPEC and IEA are read through Google News headlines that cite those sites. Direct Reuters RSS is unpublished, and the OPEC and IEA sites block this agent's direct fetch.
 - Al Jazeera, Arab News, CNBC Oil, and EIA are read from their public RSS feeds. Al Jazeera and Arab News are filtered to oil and geopolitics titles.
+
+## Propr Beta sandbox
+
+Use this when you want the same A / A+ rules on Propr. B setups are ignored. The scanner script itself is unchanged and still only writes alerts.
+
+The connector trades Propr perps: BTC, ETH, SOL, XRP, `xyz:SP500`, `xyz:XYZ100`, `xyz:CL`, and `xyz:GOLD`. Signals still come from Yahoo bars. `xyz:SP500` uses `^GSPC`. `xyz:XYZ100` uses `^NDX` as a proxy (XYZ100 is trade.xyz's own index, not the Nasdaq-100). Gold and oil use the same `GC=F` and `CL=F` series as the scanner.
+
+### Get a free Beta key
+
+1. Open [https://app.beta.propr.xyz](https://app.beta.propr.xyz) and sign in.
+2. Open **Settings** and generate an API key.
+3. Copy `.env.example` to `.env`.
+4. Put the key in `PROPR_API_KEY`. Leave `PROPR_ENV=beta` and `PROPR_DRY_RUN=true` until a later step.
+
+The key is read from the environment. It is not printed and it is not committed. `.env` is gitignored.
+
+### Check the API
+
+```bash
+npm run propr:check
+```
+
+That calls `GET /health`, `GET /health/services`, and, when `PROPR_API_KEY` is set, `GET /users/me`. It also prints public leverage limits when that route answers. It does not place an order.
+
+### Dry-run and the Beta sandbox
+
+```bash
+npm run propr:dry       # one pass, forces dry-run, no order POST
+npm run propr:sandbox   # every 15 minutes
+```
+
+On the ThinkCentre, double-click `start-propr-sandbox.bat`. The command window title is `Propr Sandbox Bot`. With the default `.env`, that loop is a dry-run.
+
+To send orders to the Beta sandbox, set `PROPR_DRY_RUN=false`, keep `PROPR_ENV=beta`, set the Beta key, then run `npm run propr:sandbox` again. Beta orders go to `https://api.beta.propr.xyz/v1`.
+
+### 5k and 10k profiles
+
+`PROPR_ACCOUNT_PROFILE=5k` is the default. It matches the $45 Pro 1-Step $5K account and its 5% / $250 static max drawdown, with tighter desk limits:
+
+| Profile | Account | Risk | Daily loss cap | Max open risk | Daily stop |
+| --- | --- | --- | --- | --- | --- |
+| `5k` | $5,000 | $25 (0.5%) | $50 | $75 | 2 losses |
+| `10k` | $10,000 | $50 (0.5%) | $100 | $150 | 2 losses |
+
+Set `PROPR_ACCOUNT_PROFILE=10k` and restart the bot to use the $10K plan. `RISK_USD` can raise the risk, but not past 1% of the account ($50 on 5k, $100 on 10k). The bot refuses to start if the override is higher.
+
+The day is the Europe/London date. Two losses or the daily loss cap stops new entries. No new entry before 15:15 UK. The log line is `WATCH ONLY (before 15:15 UK rule)`. Size is `RISK_USD / abs(entry - stop)`, rounded down to the venue step. A size below the minimum is skipped. Every entry carries a stop and a 2R target. At 1R the bot closes half and moves the stop to entry. A stop is never widened. One symbol does not flip direction on the same London day.
+
+### Live accounts
+
+Do this only after the Beta sandbox behaves the way you want.
+
+1. Set `PROPR_ENV=live`.
+2. Set `PROPR_ALLOW_LIVE=YES` (the word must be exact).
+3. Set `PROPR_API_KEY` to a key that starts with `pk_live_`.
+4. Set `PROPR_DRY_RUN=false` when you want real orders.
+
+If any one of those is missing, the bot refuses to start. Live orders go only to `https://api.propr.xyz/v1`.
+
+### ThinkCentre commands
+
+From the repo folder, in `cmd`:
+
+```bat
+copy .env.example .env
+npm install
+npm run propr:check
+npm run propr:dry
+start-propr-sandbox.bat
+```
+
+Node.js 22.13 or newer is required. Do not use Bun.
+
+### Endpoints
+
+Checked from this workspace without an API key:
+
+| Call | Result |
+| --- | --- |
+| `GET https://api.beta.propr.xyz/v1/health` | 200 `{"status":"OK"}` |
+| `GET https://api.beta.propr.xyz/v1/health/services` | 200, `core` is `OK`. The body also includes `gateway`, `identity`, `analytics`, and `risk`. |
+| `GET https://api.propr.xyz/v1/health` and `/health/services` | 200, same idea |
+| `GET https://api.propr.xyz/v1/leverage-limits/effective` | 200. Overrides include `xyz:SP500`, `xyz:XYZ100`, `xyz:CL`, and `xyz:GOLD`. |
+| `GET https://api.beta.propr.xyz/v1/leverage-limits/effective` | 200. The sample overrides were only BTC and ETH. |
+
+Confirm these with your Beta key before trusting a sandbox fill:
+
+| Call | Why |
+| --- | --- |
+| `GET /users/me` | 401 without a key |
+| `GET /challenge-attempts?status=active` | 401 without a key. This is how the bot finds `accountId`. |
+| `GET /challenges` | The public docs say no auth. Beta and live both returned 401 `unauthorized` without a key. |
+| `GET /accounts/{accountId}/positions` | Not called. Needs your account id. |
+| `POST /accounts/{accountId}/orders` | Not called. The body matches the public docs: `exchange: "hyperliquid"`, `productType: "perp"`, `quote: "USDC"`, a ULID `intentId`, and `orderGroupId` when the entry, stop, and target go together. |
+| `POST /accounts/{accountId}/orders/{orderId}/cancel` | Not called. The public docs have no modify route. A breakeven stop is cancel, then a new `stop_market`. Confirm that on Beta. |
+| `GET /accounts/{accountId}/margin-config/{asset}` | Confirm `xyz:SP500`, `xyz:XYZ100`, `xyz:CL`, and `xyz:GOLD` on Beta, and confirm the minimum quantity. Crypto minimums come from the Propr docs. HIP-3 steps come from Hyperliquid `szDecimals`. |
+
+`PROPR_API_URL` and `PROPR_WS_URL` can override the hosts. Beta refuses `api.propr.xyz`. Live refuses any host other than `api.propr.xyz`.
 
 ## Deploy
 

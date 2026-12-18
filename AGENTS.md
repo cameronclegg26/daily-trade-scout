@@ -22,6 +22,7 @@ Run the CLI under Node, never Bun.
 - `bot/tools/<name>.ts` is one tool per file. The filename is the tool name.
 - `bot/lib/` is shared code. Never discovered.
 - `scanner/` is the no-token rules scan (`npm run scan`). It writes alerts only.
+- `propr/` is the optional Propr Beta connector (`npm run propr:check`). It defaults to dry-run.
 - `evals/` is filesystem evals (`evals/evals.config.ts` required).
   Not `bot/evals/`. That path is ignored.
 
@@ -31,7 +32,9 @@ Run the CLI under Node, never Bun.
   That stays in instructions/skills. Host code owns auth, idempotency,
   evidence seeding, and side-effect gates.
 - Add npm deps on a first cut. Stick to what `@grok/agent-sdk` already ships.
-- Add broker, exchange, or wallet execution code. This desk is research only.
+  `ulid` is the exception: Propr order ids require it.
+- Add broker, exchange, or wallet execution code in `bot/` or `scanner/`.
+  Those paths stay research only. Order code stays in `propr/` and defaults to dry-run.
 - Point `serve` at a parent folder during bring-up. It mounts every sibling.
 
 ## Pointers
