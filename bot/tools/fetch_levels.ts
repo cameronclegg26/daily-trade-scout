@@ -1,0 +1,90 @@
+import { prompt } from "@grok/agent-sdk";
+import { defineTool } from "@grok/agent-sdk/tools";
+import * as z from "zod/v4";
+import { loadLiveConfluence } from "../../scanner/confluence.js";
+import { WATCHLIST, type Spec } from "../../scanner/universe.js";
+
+const XRP: Spec = { id: "XRP", name: "XRP", yahoo: "XRP-USD", kind: "crypto", round: 0.01, digits: 4 };
+
+export default defineTool({
+  description: prompt`
+    Compute today's institutional levels for the strategy watchlist:
+    PDH/PDL, Asia and London highs and lows, session VWAP with 1 and 2 sigma bands,
+    volume-profile POC/VAH/VAL, VWAP z-score, and Hyperliquid L2 walls for mapped crypto perps.
+    Public Yahoo and Hyperliquid data only. Read-only. Never places an order.
+    If Yahoo volume is missing, volumeAvailable is false. If Hyperliquid is down, order flow is marked unavailable.
+  `,
+  inputSchema: z.object({
+    ids: z
+      .array(z.string().min(1).max(24))
+      .max(16)
+      .optional()
+      .describe("Watchlist ids. Omit this to load GOLD, indices, FX, oil, BTC, ETH, SOL, ZEC, and XRP."),
+  }),
+  effect: "read",
+  async execute({ ids }) {
+    const selected = selectSpecs(ids);
+    if (!selected.ok) {
+      return { researchOnly: true as const, ok: false as const, error: selected.error, knownIds: knownLevelIds() };
+    }
+    const rows = [];
+    for (const spec of selected.specs) {
+      try {
+        const snap = await loadLiveConfluence(spec);
+        rows.push({
+          id: spec.id,
+          ok: true as const,
+          price: snap.levels.price,
+          pdh: snap.levels.pdh,
+          pdl: snap.levels.pdl,
+          asiaHigh: snap.levels.asiaHigh,
+          asiaLow: snap.levels.asiaLow,
+          londonHigh: snap.levels.londonHigh,
+          londonLow: snap.levels.londonLow,
+          vwap: snap.levels.vwap,
+          profile: snap.levels.profile,
+          zScore: snap.levels.zScore,
+          nearest: snap.levels.nearest,
+          sweeps: snap.levels.sweeps.filter((flag) => flag.swept),
+          volumeAvailable: snap.levels.volumeAvailable,
+          orderFlow: snap.orderFlow,
+          note: snap.note,
+        });
+      } catch (err) {
+        rows.push({
+          id: spec.id,
+          ok: false as const,
+          error: err instanceof Error ? err.message : "levels fetch failed",
+        });
+      }
+    }
+    return {
+      researchOnly: true as const,
+      ok: true as const,
+      instruments: rows,
+      note: "Research levels only. Missing Yahoo volume is flagged. Hyperliquid failures stay non-blocking. This tool does not place orders.",
+    };
+  },
+});
+
+function knownLevelIds(): string[] {
+  return [...WATCHLIST.map((spec) => spec.id), "XRP"];
+}
+
+function selectSpecs(ids: string[] | undefined): { ok: true; specs: Spec[] } | { ok: false; error: string } {
+  const universe = [...WATCHLIST];
+  if (!universe.some((spec) => spec.id === "XRP")) universe.push(XRP);
+  if (!ids || ids.length === 0) return { ok: true, specs: universe };
+  const specs: Spec[] = [];
+  const missing: string[] = [];
+  for (const raw of ids) {
+    const id = raw.trim().toUpperCase();
+    const found = universe.find((spec) => spec.id === id);
+    if (!found) missing.push(id);
+    else if (!specs.some((spec) => spec.id === found.id)) specs.push(found);
+  }
+  if (missing.length > 0) {
+    return { ok: false, error: `Unknown instrument id: ${missing.join(", ")}. Known ids: ${knownLevelIds().join(", ")}.` };
+  }
+  return { ok: true, specs };
+}

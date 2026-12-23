@@ -14,7 +14,8 @@ import {
   saveBook,
   trackIdea,
 } from "./journal.js";
-import { alertable, dayChangePercent, evaluateSymbol, formatSetup } from "./rules.js";
+import { fetchOrderFlow, perpCoin } from "./orderFlow.js";
+import { alertable, dayChangePercent, evaluateSymbol, formatSetup, withOrderFlow } from "./rules.js";
 import { WATCHLIST, type Spec } from "./universe.js";
 import { fetchBars, resample4h, type Bar } from "./yahoo.js";
 
@@ -68,7 +69,14 @@ async function scanOnce(): Promise<void> {
       console.log(`${clock.label} UK | ${pack.spec.id} | data error | ${pack.error}`);
       continue;
     }
-    const plan = evaluateSymbol(pack.spec, pack.daily, pack.h1, pack.h4, pack.m15, ctx);
+    let plan = evaluateSymbol(pack.spec, pack.daily, pack.h1, pack.h4, pack.m15, ctx);
+    if (perpCoin(pack.spec.id)) {
+      const flow = await fetchOrderFlow(pack.spec.id);
+      plan = withOrderFlow(plan, pack.spec, pack.daily, pack.m15, clock, flow);
+    }
+    if (plan.confluence) {
+      console.log(`${clock.label} UK | ${pack.spec.id} | levels | ${plan.confluence.note}`);
+    }
     for (const setup of [plan.long, plan.short]) {
       const gate = alertable(setup, clock);
       if (!gate.ok || blocked) continue;

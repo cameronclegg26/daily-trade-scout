@@ -15,6 +15,7 @@ export default defineAgent({
   hosting: {
     egressDomains: [
       "query1.finance.yahoo.com",
+      "api.hyperliquid.xyz",
       "feeds.finance.yahoo.com",
       "api.coingecko.com",
       "news.google.com",

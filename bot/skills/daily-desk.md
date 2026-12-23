@@ -35,7 +35,7 @@ BTC, ETH, SOL, and ZEC only. Keep this section shorter than Sabio Trade. The sle
 Apply every rule below. The scanner in `scanner/` alerts only on A or A+. The brief still shows B ideas and says they are not alerts.
 
 1. A-grade only. Daily, 4h, and 1h trends agree: higher highs and higher lows, or price above the 20 and 50 moving averages (the mirror for shorts). A+ means both the structure and the averages agree on all three timeframes. A means the three timeframes agree by one of those tests. Anything else is B. Alert only A or better.
-2. Levels. Use the previous day's high and low, the Asia session high and low (00:00–08:00 UK), the London session high and low (08:00–16:30 UK), and round numbers.
+2. Levels. Use the previous day's high and low, the Asia session high and low (00:00–08:00 UK), the London session high and low (08:00–16:30 UK), and round numbers. `fetch_levels` can add session VWAP, volume-profile POC/VAH/VAL, z-score, and Hyperliquid L2 walls as context. Those figures do not replace the trigger rules. If volume or order flow is unavailable, say so.
 3. Entry. A break or a retest of a key level in the trend direction. Do not chase more than about 0.3R past the trigger. Always give both a long and a short setup.
 4. Stop. Place it past the level that proves the trade wrong. Never widen it.
 5. Target. At least 2R. Take half at 1R or the nearest level, then move the stop to entry.

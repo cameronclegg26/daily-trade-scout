@@ -6,6 +6,8 @@ export type Bar = {
   high: number;
   low: number;
   close: number;
+  /** Yahoo volume. FX often reports 0. Missing stays undefined. */
+  volume?: number;
 };
 
 const USER_AGENT = "daily-trade-scout/0.1 (educational research; alerts only)";
@@ -21,6 +23,7 @@ type YahooChart = {
           high?: Array<number | null>;
           low?: Array<number | null>;
           close?: Array<number | null>;
+          volume?: Array<number | null>;
         }>;
       };
     }> | null;
@@ -43,6 +46,7 @@ export async function fetchBars(symbol: string, interval: string, range: string)
     const high = quote.high?.[i];
     const low = quote.low?.[i];
     const close = quote.close?.[i];
+    const volume = quote.volume?.[i];
     if (
       time == null ||
       open == null ||
@@ -56,7 +60,9 @@ export async function fetchBars(symbol: string, interval: string, range: string)
     ) {
       continue;
     }
-    bars.push({ time: time * 1000, open, high, low, close });
+    const bar: Bar = { time: time * 1000, open, high, low, close };
+    if (typeof volume === "number" && Number.isFinite(volume) && volume >= 0) bar.volume = volume;
+    bars.push(bar);
   }
   return bars;
 }
@@ -67,12 +73,15 @@ export function resample4h(bars: readonly Bar[]): Bar[] {
     const bucket = Math.floor(bar.time / (4 * 60 * 60 * 1000)) * 4 * 60 * 60 * 1000;
     const existing = groups.get(bucket);
     if (!existing) {
-      groups.set(bucket, { time: bucket, open: bar.open, high: bar.high, low: bar.low, close: bar.close });
+      const next: Bar = { time: bucket, open: bar.open, high: bar.high, low: bar.low, close: bar.close };
+      if (bar.volume != null) next.volume = bar.volume;
+      groups.set(bucket, next);
       continue;
     }
     existing.high = Math.max(existing.high, bar.high);
     existing.low = Math.min(existing.low, bar.low);
     existing.close = bar.close;
+    if (bar.volume != null) existing.volume = (existing.volume ?? 0) + bar.volume;
   }
   return [...groups.values()].sort((a, b) => a.time - b.time);
 }
