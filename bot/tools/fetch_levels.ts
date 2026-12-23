@@ -2,6 +2,7 @@ import { prompt } from "@grok/agent-sdk";
 import { defineTool } from "@grok/agent-sdk/tools";
 import * as z from "zod/v4";
 import { loadLiveConfluence } from "../../scanner/confluence.js";
+import { fetchGammaBoard } from "../../scanner/gammaLevels.js";
 import { WATCHLIST, type Spec } from "../../scanner/universe.js";
 
 const XRP: Spec = { id: "XRP", name: "XRP", yahoo: "XRP-USD", kind: "crypto", round: 0.01, digits: 4 };
@@ -10,9 +11,10 @@ export default defineTool({
   description: prompt`
     Compute today's institutional levels for the strategy watchlist:
     PDH/PDL, Asia and London highs and lows, session VWAP with 1 and 2 sigma bands,
-    volume-profile POC/VAH/VAL, VWAP z-score, and Hyperliquid L2 walls for mapped crypto perps.
-    Public Yahoo and Hyperliquid data only. Read-only. Never places an order.
-    If Yahoo volume is missing, volumeAvailable is false. If Hyperliquid is down, order flow is marked unavailable.
+    volume-profile POC/VAH/VAL, VWAP z-score, Hyperliquid L2 walls for mapped crypto perps,
+    and CBOE dealer gamma walls, flip, and regime for SPX, SPY, QQQ, GLD, and USO.
+    Public Yahoo, Hyperliquid, and CBOE data only. Read-only. Never places an order.
+    If Yahoo volume is missing, volumeAvailable is false. If Hyperliquid or CBOE is down, that feed is marked unavailable.
   `,
   inputSchema: z.object({
     ids: z
@@ -28,6 +30,7 @@ export default defineTool({
       return { researchOnly: true as const, ok: false as const, error: selected.error, knownIds: knownLevelIds() };
     }
     const rows = [];
+    const gamma = await fetchGammaBoard();
     for (const spec of selected.specs) {
       try {
         const snap = await loadLiveConfluence(spec);
@@ -62,7 +65,8 @@ export default defineTool({
       researchOnly: true as const,
       ok: true as const,
       instruments: rows,
-      note: "Research levels only. Missing Yahoo volume is flagged. Hyperliquid failures stay non-blocking. This tool does not place orders.",
+      gamma,
+      note: "Research levels only. Missing Yahoo volume is flagged. Hyperliquid and CBOE failures stay non-blocking. This tool does not place orders.",
     };
   },
 });

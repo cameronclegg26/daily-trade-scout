@@ -31,11 +31,11 @@ It pulls Yahoo prices, checks that the daily, 4h, and 1h trends agree, looks for
 ```bash
 npm run scan          # one pass
 npm run scan:loop     # repeat every 15 minutes
-npm run levels        # today's PDH/PDL, session VWAP, volume profile, z-score, and Hyperliquid L2
-npm test              # unit tests for levels, order flow, and unchanged A / A+ grading
+npm run levels        # today's PDH/PDL, session VWAP, volume profile, z-score, Hyperliquid L2, and CBOE dealer gamma
+npm test              # unit tests for levels, order flow, gamma, and unchanged A / A+ grading
 ```
 
-`scanner/quantLevels.ts` computes session VWAP (±1σ / ±2σ) from the London day, plus volume-profile POC / VAH / VAL. If Yahoo volume is missing or zero, the row is flagged `volume unavailable` and the scan still grades. `scanner/orderFlow.ts` reads Hyperliquid's public `l2Book` and `recentTrades` for BTC, ETH, SOL, XRP, ZEC, and HYPE. A timeout or rate limit leaves order flow unavailable and does not stop the scanner. These figures are research only. They do not change the A / A+ trigger rules.
+`scanner/quantLevels.ts` computes session VWAP (±1σ / ±2σ) from the London day, plus volume-profile POC / VAH / VAL. If Yahoo volume is missing or zero, the row is flagged `volume unavailable` and the scan still grades. `scanner/orderFlow.ts` reads Hyperliquid's public `l2Book` and `recentTrades` for BTC, ETH, SOL, XRP, ZEC, and HYPE. A timeout or rate limit leaves order flow unavailable and does not stop the scanner. `scanner/gammaLevels.ts` reads CBOE's free delayed option chains for SPX, SPY, QQQ, GLD, and USO and prints call wall, put wall, gamma flip, net GEX, and regime. These figures are research only. They do not change the A / A+ trigger rules.
 
 `NTFY_TOPIC` in `.env` sends that same line to `https://ntfy.sh/<topic>`. Leave it empty and push stays off. The topic is 1–64 letters, digits, `_`, or `-`.
 

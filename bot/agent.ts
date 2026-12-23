@@ -16,6 +16,8 @@ export default defineAgent({
     egressDomains: [
       "query1.finance.yahoo.com",
       "api.hyperliquid.xyz",
+      "cdn.cboe.com",
+      "cdn-api.cboe.com",
       "feeds.finance.yahoo.com",
       "api.coingecko.com",
       "news.google.com",

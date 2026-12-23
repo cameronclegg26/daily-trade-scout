@@ -2,6 +2,7 @@
 
 import { londonClock } from "./clock.js";
 import { formatLevelCell, loadLiveConfluence, type ConfluenceSnapshot } from "./confluence.js";
+import { fetchGammaBoard, type GammaSnapshot } from "./gammaLevels.js";
 import { perpCoin } from "./orderFlow.js";
 import { WATCHLIST, type Spec } from "./universe.js";
 
@@ -49,6 +50,14 @@ async function main(): Promise<void> {
     }),
   );
 
+  console.log("");
+  console.log("Dealer gamma from CBOE delayed chains (public, no key)");
+  const gamma = await fetchGammaBoard();
+  printTable(
+    ["SYM", "MKT", "SPOT", "CALL_WALL", "PUT_WALL", "FLIP", "NET_GEX", "REGIME", "NOTE"],
+    gamma.map((row) => gammaRow(row)),
+  );
+
   const crypto = rows.filter((row) => perpCoin(row.spec.id));
   if (crypto.length > 0) {
     console.log("");
@@ -79,6 +88,35 @@ function levelsUniverse(): Spec[] {
   const list = [...WATCHLIST];
   if (!list.some((spec) => spec.id === "XRP")) list.push(XRP);
   return list;
+}
+
+function gammaRow(row: GammaSnapshot): string[] {
+  if (!row.ok) {
+    return [row.id, row.label, "-", "-", "-", "-", "-", "-", row.error ?? "unavailable"];
+  }
+  return [
+    row.id,
+    row.label,
+    fmt(row.spot, 2),
+    fmt(row.callWall, 2),
+    fmt(row.putWall, 2),
+    fmt(row.gammaFlip, 2),
+    row.netGex == null ? "-" : compactGex(row.netGex),
+    row.regime ?? "-",
+    row.expirations.join(","),
+  ];
+}
+
+function fmt(value: number | null, digits: number): string {
+  return value == null || !Number.isFinite(value) ? "-" : value.toFixed(digits);
+}
+
+function compactGex(value: number): string {
+  const abs = Math.abs(value);
+  if (abs >= 1e9) return `${(value / 1e9).toFixed(2)}B`;
+  if (abs >= 1e6) return `${(value / 1e6).toFixed(2)}M`;
+  if (abs >= 1e3) return `${(value / 1e3).toFixed(1)}K`;
+  return value.toFixed(0);
 }
 
 function wallText(spec: Spec, wall: { price: number; size: number } | undefined): string {
