@@ -1,0 +1,2 @@
+# Windows only. The official MetaTrader5 package talks to a running MT5 terminal.
+MetaTrader5>=5.0.45
