@@ -4,4 +4,8 @@ node_modules
 .agent-serve
 memory
 scanner/state.json
+mt5/state.json
+mt5/journal/
 alerts/20*.md
+__pycache__/
+*.pyc

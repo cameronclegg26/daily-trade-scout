@@ -8,6 +8,8 @@ The brief is framed for **Sabio Trade** (the main prop account, where most of th
 
 **This agent does not place live orders.** It has no broker client, no exchange client, and no wallet execution code. It does not sign transactions or send them. Every saved brief says the same thing. Use it for education and research only.
 
+`mt5/` is a separate Windows runner for a 1-month forward test on a $50,000 MetaTrader 5 **demo** account. It reuses the scanner's A / A+ rules and defaults to dry-run. See `mt5/README.md`.
+
 ## What it watches
 
 | Id | Market | Sleeve |
@@ -38,6 +40,8 @@ npm run scan:loop     # repeat every 15 minutes
 Two optional switches stay off unless you set them to `1`: `SCAN_HOT_US_DATA` blocks gold after 13:00 UK, and `SCAN_QQQ_EARNINGS_MISS` blocks a QQQ long until the 1h chart makes a higher low. The scanner cannot see headlines, earnings, midterms, or Iran nights by itself. The brief applies those from the news tools.
 
 Paper results live in `scanner/state.json` (not committed). Two losses or -$400 stops new alerts for the London day. Open risk is capped at $600. A stop is never widened. See `alerts/README.md`.
+
+The MT5 demo runner is separate. It does not change this scanner. Setup is in `mt5/README.md`.
 
 Volatility is the sample standard deviation of daily log returns over 20 sessions, annualized with `sqrt(252)`. Names with too little history stay unranked.
 

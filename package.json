@@ -8,6 +8,10 @@
   },
   "scripts": {
     "check": "tsc --noEmit",
+    "test": "tsx --test tests/mt5/sizing.test.ts tests/mt5/guard.test.ts tests/mt5/manage.test.ts tests/mt5/risk.test.ts tests/mt5/symbols.test.ts && node mt5/run-py-tests.mjs",
+    "mt5:check": "tsx mt5/check.ts",
+    "mt5:dry": "tsx mt5/runner.ts --dry-run",
+    "mt5:demo": "tsx mt5/runner.ts --loop",
     "scan": "tsx scanner/scan.ts",
     "scan:loop": "tsx scanner/scan.ts --loop",
     "validate": "agent-sdk validate --dir .",
