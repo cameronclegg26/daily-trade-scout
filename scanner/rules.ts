@@ -62,6 +62,7 @@ export function evaluateSymbol(
   h4: readonly Bar[],
   m15: readonly Bar[],
   ctx: ScanContext,
+  options?: { confluence?: boolean },
 ): SymbolPlan {
   const price = h1.at(-1)?.close ?? daily.at(-1)?.close ?? null;
   if (price == null) {
@@ -101,7 +102,7 @@ export function evaluateSymbol(
     error: null,
     long,
     short,
-    confluence: attachConfluence(spec, daily, m15, ctx.clock, price),
+    confluence: options?.confluence === false ? undefined : attachConfluence(spec, daily, m15, ctx.clock, price),
   };
 }
 

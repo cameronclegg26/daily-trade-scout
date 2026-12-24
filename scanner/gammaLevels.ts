@@ -2,13 +2,15 @@
 // Calls count positive and puts negative. Failures stay non-blocking.
 
 export const CBOE_OPTIONS = "https://cdn.cboe.com/api/global/delayed_quotes/options";
+export const DERIBIT_BOOK = "https://www.deribit.com/api/v2/public/get_book_summary_by_currency";
 export const CONTRACT_MULTIPLIER = 100;
+export const DERIBIT_MULTIPLIER = 1;
 const TIMEOUT_MS = 20_000;
 const RISK_FREE = 0.04;
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
-export type GammaTickerId = "SPX" | "SPY" | "QQQ" | "GLD" | "USO" | "IWM" | "NVDA" | "TSLA" | "AMD";
+export type GammaTickerId = "SPX" | "SPY" | "QQQ" | "GLD" | "USO" | "IWM" | "NVDA" | "TSLA" | "AMD" | "BTC" | "ETH";
 
 export type GammaTicker = {
   id: GammaTickerId;
@@ -16,18 +18,22 @@ export type GammaTicker = {
   roots: readonly string[];
   label: string;
   digits: number;
+  source: "cboe" | "deribit";
+  multiplier: number;
 };
 
 export const GAMMA_TICKERS: readonly GammaTicker[] = [
-  { id: "SPX", cboe: "_SPX", roots: ["SPX", "SPXW"], label: "S&P 500", digits: 2 },
-  { id: "SPY", cboe: "SPY", roots: ["SPY"], label: "S&P 500", digits: 2 },
-  { id: "QQQ", cboe: "QQQ", roots: ["QQQ"], label: "Nasdaq 100", digits: 2 },
-  { id: "GLD", cboe: "GLD", roots: ["GLD"], label: "Gold", digits: 2 },
-  { id: "USO", cboe: "USO", roots: ["USO"], label: "Oil", digits: 2 },
-  { id: "IWM", cboe: "IWM", roots: ["IWM"], label: "Russell 2000", digits: 2 },
-  { id: "NVDA", cboe: "NVDA", roots: ["NVDA"], label: "NVIDIA", digits: 2 },
-  { id: "TSLA", cboe: "TSLA", roots: ["TSLA"], label: "Tesla", digits: 2 },
-  { id: "AMD", cboe: "AMD", roots: ["AMD"], label: "AMD", digits: 2 },
+  { id: "SPX", cboe: "_SPX", roots: ["SPX", "SPXW"], label: "S&P 500", digits: 2, source: "cboe", multiplier: CONTRACT_MULTIPLIER },
+  { id: "SPY", cboe: "SPY", roots: ["SPY"], label: "S&P 500", digits: 2, source: "cboe", multiplier: CONTRACT_MULTIPLIER },
+  { id: "QQQ", cboe: "QQQ", roots: ["QQQ"], label: "Nasdaq 100", digits: 2, source: "cboe", multiplier: CONTRACT_MULTIPLIER },
+  { id: "GLD", cboe: "GLD", roots: ["GLD"], label: "Gold", digits: 2, source: "cboe", multiplier: CONTRACT_MULTIPLIER },
+  { id: "USO", cboe: "USO", roots: ["USO"], label: "Oil", digits: 2, source: "cboe", multiplier: CONTRACT_MULTIPLIER },
+  { id: "IWM", cboe: "IWM", roots: ["IWM"], label: "Russell 2000", digits: 2, source: "cboe", multiplier: CONTRACT_MULTIPLIER },
+  { id: "NVDA", cboe: "NVDA", roots: ["NVDA"], label: "NVIDIA", digits: 2, source: "cboe", multiplier: CONTRACT_MULTIPLIER },
+  { id: "TSLA", cboe: "TSLA", roots: ["TSLA"], label: "Tesla", digits: 2, source: "cboe", multiplier: CONTRACT_MULTIPLIER },
+  { id: "AMD", cboe: "AMD", roots: ["AMD"], label: "AMD", digits: 2, source: "cboe", multiplier: CONTRACT_MULTIPLIER },
+  { id: "BTC", cboe: "BTC", roots: ["BTC"], label: "Bitcoin", digits: 1, source: "deribit", multiplier: DERIBIT_MULTIPLIER },
+  { id: "ETH", cboe: "ETH", roots: ["ETH"], label: "Ethereum", digits: 2, source: "deribit", multiplier: DERIBIT_MULTIPLIER },
 ];
 
 export type GammaRegime = "POSITIVE_GAMMA" | "NEGATIVE_GAMMA";
@@ -80,6 +86,12 @@ export type GammaSnapshot = {
   regime: GammaRegime | null;
   contracts: number;
   ladder: GammaLadderRung[];
+  frontExpiry: string | null;
+  frontCallWall: number | null;
+  frontPutWall: number | null;
+  frontNetGex: number | null;
+  frontRegime: GammaRegime | null;
+  frontLadder: GammaLadderRung[];
 };
 
 export type ChainGetter = (url: string) => Promise<unknown>;
@@ -117,9 +129,15 @@ export function blackScholesGamma(spot: number, strike: number, iv: number, year
   return Number.isFinite(gamma) && gamma >= 0 ? gamma : null;
 }
 
-export function dealerGex(gamma: number, openInterest: number, spot: number, call: boolean): number {
-  if (!(gamma > 0) || !(openInterest > 0) || !(spot > 0)) return 0;
-  const magnitude = gamma * openInterest * CONTRACT_MULTIPLIER * spot * spot * 0.01;
+export function dealerGex(
+  gamma: number,
+  openInterest: number,
+  spot: number,
+  call: boolean,
+  multiplier = CONTRACT_MULTIPLIER,
+): number {
+  if (!(gamma > 0) || !(openInterest > 0) || !(spot > 0) || !(multiplier > 0)) return 0;
+  const magnitude = gamma * openInterest * multiplier * spot * spot * 0.01;
   return call ? magnitude : -magnitude;
 }
 
@@ -151,6 +169,7 @@ export function strikeGex(
   spot: number,
   now: Date,
   reprice = false,
+  multiplier = CONTRACT_MULTIPLIER,
 ): StrikeGex[] {
   const byStrike = new Map<number, StrikeGex>();
   for (const contract of contracts) {
@@ -160,7 +179,7 @@ export function strikeGex(
         : contractGamma(contract, spot, now)
       : contractGamma(contract, spot, now);
     if (gamma == null) continue;
-    const gex = dealerGex(gamma, contract.openInterest, spot, contract.call);
+    const gex = dealerGex(gamma, contract.openInterest, spot, contract.call, multiplier);
     const row = byStrike.get(contract.strike) ?? { strike: contract.strike, callGex: 0, putGex: 0, netGex: 0 };
     if (contract.call) row.callGex += gex;
     else row.putGex += gex;
@@ -193,8 +212,9 @@ export function gammaFlip(
   spot: number,
   now: Date,
   rows: readonly StrikeGex[],
+  multiplier = CONTRACT_MULTIPLIER,
 ): number | null {
-  const priced = flipFromSpotGrid(contracts, spot, now);
+  const priced = flipFromSpotGrid(contracts, spot, now, multiplier);
   if (priced != null) return priced;
   return flipFromStrikeProfile(rows);
 }
@@ -211,12 +231,24 @@ export function computeGammaLevels(
     today,
   );
   const near = contracts.filter((contract) => expirations.includes(contract.expiry) && contract.openInterest > 0);
-  const rows = strikeGex(near, spot, now);
+  const rows = strikeGex(near, spot, now, false, ticker.multiplier);
   const total = netGex(rows);
   const walls = {
     callWall: callWall(rows, spot),
     putWall: putWall(rows, spot),
-    gammaFlip: gammaFlip(near, spot, now, rows),
+    gammaFlip: gammaFlip(near, spot, now, rows, ticker.multiplier),
+  };
+  const frontExpiry = nearestExpiry(
+    contracts.map((contract) => contract.expiry),
+    today,
+  );
+  const frontContracts = contracts.filter((contract) => contract.expiry === frontExpiry && contract.openInterest > 0);
+  const frontRows = strikeGex(frontContracts, spot, now, false, ticker.multiplier);
+  const frontTotal = netGex(frontRows);
+  const frontWalls = {
+    callWall: callWall(frontRows, spot),
+    putWall: putWall(frontRows, spot),
+    gammaFlip: gammaFlip(frontContracts, spot, now, frontRows, ticker.multiplier),
   };
   return {
     id: ticker.id,
@@ -232,7 +264,18 @@ export function computeGammaLevels(
     regime: rows.length > 0 ? gammaRegime(total) : null,
     contracts: near.length,
     ladder: buildGammaLadder(rows, spot, walls),
+    frontExpiry,
+    frontCallWall: frontWalls.callWall,
+    frontPutWall: frontWalls.putWall,
+    frontNetGex: frontRows.length > 0 ? frontTotal : null,
+    frontRegime: frontRows.length > 0 ? gammaRegime(frontTotal) : null,
+    frontLadder: buildGammaLadder(frontRows, spot, frontWalls),
   };
+}
+
+export function nearestExpiry(expiries: readonly string[], today: string): string | null {
+  const upcoming = [...new Set(expiries.filter((date) => date >= today))].sort();
+  return upcoming[0] ?? null;
 }
 
 export function buildGammaLadder(
@@ -270,16 +313,26 @@ export function formatGammaLadder(snapshot: GammaSnapshot): string[] {
     return [`${snapshot.id} ladder unavailable${snapshot.error ? ` | ${snapshot.error}` : ""}`];
   }
   const lines = [
-    `${snapshot.id} ${snapshot.label} | spot ${snapshot.spot?.toFixed(2) ?? "-"} | ${snapshot.regime ?? "-"}`,
+    `${snapshot.id} ${snapshot.label} | spot ${snapshot.spot?.toFixed(2) ?? "-"} | ${snapshot.regime ?? "-"} | near-term ${snapshot.expirations.join(",")}`,
     "STRIKE     CALL_HEDGE   PUT_HEDGE    NET_HEDGE    ROLE",
+    ...formatLadderRows(snapshot.ladder),
   ];
-  for (const rung of snapshot.ladder) {
-    const mark = rung.closestToSpot ? ">" : " ";
+  if (snapshot.frontExpiry && snapshot.frontLadder.length > 0) {
+    lines.push("");
     lines.push(
-      `${mark}${rung.strike.toFixed(2).padEnd(9)} ${formatHedgeMillions(rung.callHedge).padEnd(12)} ${formatHedgeMillions(rung.putHedge).padEnd(12)} ${formatHedgeMillions(rung.netHedge).padEnd(12)} ${rung.role}`,
+      `${snapshot.id} front ${snapshot.frontExpiry} | call ${snapshot.frontCallWall ?? "-"} | put ${snapshot.frontPutWall ?? "-"} | net ${snapshot.frontNetGex == null ? "-" : formatHedgeMillions(snapshot.frontNetGex)} | ${snapshot.frontRegime ?? "-"}`,
     );
+    lines.push("STRIKE     CALL_HEDGE   PUT_HEDGE    NET_HEDGE    ROLE");
+    lines.push(...formatLadderRows(snapshot.frontLadder));
   }
   return lines;
+}
+
+function formatLadderRows(ladder: readonly GammaLadderRung[]): string[] {
+  return ladder.map((rung) => {
+    const mark = rung.closestToSpot ? ">" : " ";
+    return `${mark}${rung.strike.toFixed(2).padEnd(9)} ${formatHedgeMillions(rung.callHedge).padEnd(12)} ${formatHedgeMillions(rung.putHedge).padEnd(12)} ${formatHedgeMillions(rung.netHedge).padEnd(12)} ${rung.role}`;
+  });
 }
 
 export function parseCboeChain(
@@ -326,6 +379,12 @@ export function unavailableGamma(ticker: GammaTicker, error: string): GammaSnaps
     regime: null,
     contracts: 0,
     ladder: [],
+    frontExpiry: null,
+    frontCallWall: null,
+    frontPutWall: null,
+    frontNetGex: null,
+    frontRegime: null,
+    frontLadder: [],
   };
 }
 
@@ -337,17 +396,23 @@ export async function fetchGammaLevels(
   const ticker = gammaTicker(id);
   if (!ticker) {
     return unavailableGamma(
-      { id: "SPY", cboe: "SPY", roots: ["SPY"], label: id, digits: 2 },
+      { id: "SPY", cboe: "SPY", roots: ["SPY"], label: id, digits: 2, source: "cboe", multiplier: CONTRACT_MULTIPLIER },
       "unknown gamma ticker",
     );
   }
   try {
+    if (ticker.source === "deribit") {
+      const payload = await getter(`${DERIBIT_BOOK}?currency=${ticker.id}&kind=option`);
+      const parsed = parseDeribitChain(payload, ticker);
+      if (!parsed) return unavailableGamma(ticker, "Deribit chain missing or invalid");
+      return computeGammaLevels(ticker, parsed.spot, parsed.contracts, now);
+    }
     const payload = await getter(`${CBOE_OPTIONS}/${ticker.cboe}.json`);
     const parsed = parseCboeChain(payload, ticker);
     if (!parsed) return unavailableGamma(ticker, "CBOE chain missing or invalid");
     return computeGammaLevels(ticker, parsed.spot, parsed.contracts, now);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "CBOE request failed";
+    const message = err instanceof Error ? err.message : `${ticker.source} request failed`;
     return unavailableGamma(ticker, message);
   }
 }
@@ -371,6 +436,77 @@ export function selectGammaTickers(ids?: readonly string[]): GammaTicker[] {
   return out;
 }
 
+const MONTHS: Record<string, string> = {
+  JAN: "01",
+  FEB: "02",
+  MAR: "03",
+  APR: "04",
+  MAY: "05",
+  JUN: "06",
+  JUL: "07",
+  AUG: "08",
+  SEP: "09",
+  OCT: "10",
+  NOV: "11",
+  DEC: "12",
+};
+
+export function parseDeribitInstrument(name: string): OccContract | null {
+  const match = /^(BTC|ETH)-(\d{1,2})([A-Z]{3})(\d{2})-(\d+(?:\.\d+)?)-([CP])$/.exec(name.trim().toUpperCase());
+  if (!match) return null;
+  const root = match[1];
+  const day = match[2];
+  const mon = match[3];
+  const year = match[4];
+  const strikeRaw = match[5];
+  const cp = match[6];
+  const month = mon ? MONTHS[mon] : undefined;
+  const strike = Number(strikeRaw);
+  if (!root || !day || !month || !year || !(strike > 0) || !cp) return null;
+  return {
+    root,
+    expiry: `20${year}-${month}-${day.padStart(2, "0")}`,
+    call: cp === "C",
+    strike,
+  };
+}
+
+export function parseDeribitChain(
+  payload: unknown,
+  ticker: GammaTicker,
+): { spot: number; contracts: OptionContract[] } | null {
+  if (!payload || typeof payload !== "object") return null;
+  const result = (payload as { result?: unknown }).result;
+  if (!Array.isArray(result) || result.length === 0) return null;
+  let spot: number | null = null;
+  const contracts: OptionContract[] = [];
+  for (const item of result) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as {
+      instrument_name?: unknown;
+      open_interest?: unknown;
+      mark_iv?: unknown;
+      underlying_price?: unknown;
+    };
+    if (typeof row.instrument_name !== "string") continue;
+    const parsed = parseDeribitInstrument(row.instrument_name);
+    if (!parsed || parsed.root !== ticker.id) continue;
+    const under = finite(row.underlying_price);
+    if (under != null && under > 0) spot = under;
+    const ivPct = finite(row.mark_iv);
+    contracts.push({
+      expiry: parsed.expiry,
+      strike: parsed.strike,
+      call: parsed.call,
+      openInterest: Math.max(0, finite(row.open_interest) ?? 0),
+      gamma: null,
+      iv: ivPct != null && ivPct > 0 ? ivPct / 100 : null,
+    });
+  }
+  if (spot == null || contracts.length === 0) return null;
+  return { spot, contracts };
+}
+
 export async function getCboeJson(url: string): Promise<unknown> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
@@ -384,11 +520,13 @@ export async function getCboeJson(url: string): Promise<unknown> {
         referer: "https://www.cboe.com/",
       },
     });
-    if (response.status === 429) throw new Error("CBOE rate-limited");
-    if (!response.ok) throw new Error(`CBOE HTTP ${response.status}`);
+    if (response.status === 429) throw new Error(url.includes("deribit.com") ? "Deribit rate-limited" : "CBOE rate-limited");
+    if (!response.ok) throw new Error(`${url.includes("deribit.com") ? "Deribit" : "CBOE"} HTTP ${response.status}`);
     return (await response.json()) as unknown;
   } catch (err) {
-    if (err instanceof Error && err.name === "AbortError") throw new Error("CBOE timed out");
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Error(url.includes("deribit.com") ? "Deribit timed out" : "CBOE timed out");
+    }
     throw err;
   } finally {
     clearTimeout(timer);
@@ -413,17 +551,22 @@ function extremePutWall(rows: readonly StrikeGex[]): number | null {
   return best?.strike ?? null;
 }
 
-function flipFromSpotGrid(contracts: readonly OptionContract[], spot: number, now: Date): number | null {
+function flipFromSpotGrid(
+  contracts: readonly OptionContract[],
+  spot: number,
+  now: Date,
+  multiplier = CONTRACT_MULTIPLIER,
+): number | null {
   const withIv = contracts.filter((contract) => contract.iv != null && contract.iv > 0 && contract.openInterest > 0);
   if (withIv.length < 4 || !(spot > 0)) return null;
   const lo = spot * 0.92;
   const hi = spot * 1.08;
   const steps = 48;
   let prevSpot = lo;
-  let prevGex = netGex(strikeGex(withIv, lo, now, true));
+  let prevGex = netGex(strikeGex(withIv, lo, now, true, multiplier));
   for (let i = 1; i <= steps; i++) {
     const nextSpot = lo + ((hi - lo) * i) / steps;
-    const nextGex = netGex(strikeGex(withIv, nextSpot, now, true));
+    const nextGex = netGex(strikeGex(withIv, nextSpot, now, true, multiplier));
     if (prevGex === 0) return prevSpot;
     if (prevGex * nextGex < 0) {
       const weight = prevGex / (prevGex - nextGex);

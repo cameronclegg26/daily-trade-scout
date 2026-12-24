@@ -16,7 +16,7 @@ const XRP: Spec = { id: "XRP", name: "XRP", yahoo: "XRP-USD", kind: "crypto", ro
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   if (args.symbol && !gammaTicker(args.symbol)) {
-    console.error(`Unknown gamma symbol ${args.symbol}. Use SPX, SPY, QQQ, GLD, USO, IWM, NVDA, TSLA, or AMD.`);
+    console.error(`Unknown gamma symbol ${args.symbol}. Use SPX, SPY, QQQ, GLD, USO, IWM, NVDA, TSLA, AMD, BTC, or ETH.`);
     process.exitCode = 1;
     return;
   }
@@ -29,10 +29,10 @@ async function main(): Promise<void> {
   }
 
   console.log("");
-  console.log("Dealer gamma from CBOE delayed chains (public, no key)");
+  console.log("Dealer gamma from CBOE and Deribit public chains (no key)");
   const gamma = await fetchGammaBoard(undefined, new Date(), args.symbol ? [args.symbol] : undefined);
   printTable(
-    ["SYM", "MKT", "SPOT", "CALL_WALL", "PUT_WALL", "FLIP", "NET_GEX", "REGIME", "NOTE"],
+    ["SYM", "MKT", "SPOT", "CALL_WALL", "PUT_WALL", "FLIP", "NET_GEX", "FRONT", "F_CALL", "F_PUT", "F_GEX", "REGIME"],
     gamma.map((row) => gammaRow(row)),
   );
 
@@ -133,7 +133,7 @@ function levelsUniverse(): Spec[] {
 
 function gammaRow(row: GammaSnapshot): string[] {
   if (!row.ok) {
-    return [row.id, row.label, "-", "-", "-", "-", "-", "-", row.error ?? "unavailable"];
+    return [row.id, row.label, "-", "-", "-", "-", "-", "-", "-", "-", "-", row.error ?? "unavailable"];
   }
   return [
     row.id,
@@ -143,8 +143,11 @@ function gammaRow(row: GammaSnapshot): string[] {
     fmt(row.putWall, 2),
     fmt(row.gammaFlip, 2),
     row.netGex == null ? "-" : compactGex(row.netGex),
+    row.frontExpiry ?? "-",
+    fmt(row.frontCallWall, 2),
+    fmt(row.frontPutWall, 2),
+    row.frontNetGex == null ? "-" : compactGex(row.frontNetGex),
     row.regime ?? "-",
-    row.expirations.join(","),
   ];
 }
 

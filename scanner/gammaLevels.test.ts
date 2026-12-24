@@ -13,6 +13,8 @@ import {
   formatHedgeMillions,
   gammaFlip,
   gammaRegime,
+  parseDeribitChain,
+  parseDeribitInstrument,
   parseOcc,
   pickNearTermExpirations,
   putWall,
@@ -22,7 +24,15 @@ import {
 } from "./gammaLevels.js";
 
 const NOW = new Date("2026-12-23T16:00:00Z");
-const SPY: GammaTicker = { id: "SPY", cboe: "SPY", roots: ["SPY"], label: "S&P 500", digits: 2 };
+const SPY: GammaTicker = {
+  id: "SPY",
+  cboe: "SPY",
+  roots: ["SPY"],
+  label: "S&P 500",
+  digits: 2,
+  source: "cboe",
+  multiplier: 100,
+};
 
 function chain(): OptionContract[] {
   return [
@@ -142,7 +152,7 @@ test("fetchGammaLevels uses CBOE gamma and skips adjusted roots", async () => {
 test("gamma board includes Vest names and keeps going when one ticker fails", async () => {
   assert.deepEqual(
     GAMMA_TICKERS.map((ticker) => ticker.id),
-    ["SPX", "SPY", "QQQ", "GLD", "USO", "IWM", "NVDA", "TSLA", "AMD"],
+    ["SPX", "SPY", "QQQ", "GLD", "USO", "IWM", "NVDA", "TSLA", "AMD", "BTC", "ETH"],
   );
   const board = await fetchGammaBoard(async (url) => {
     if (url.includes("/NVDA.json")) throw new Error("CBOE timed out");
@@ -192,4 +202,48 @@ test("gamma ladder keeps the closest strikes, sorts high to low, and tags roles"
   assert.match(text, /STRIKE/);
   assert.match(text, /Call Wall|Put Wall|Pin \/ Brake|Accel Zone|Gamma Flip/);
   assert.match(text, />/);
+  assert.equal(snap.frontExpiry, "2026-12-23");
+  assert.ok(snap.frontLadder.length > 0);
+});
+
+test("front-expiry walls ignore later monthly open interest", () => {
+  const snap = computeGammaLevels(SPY, 100, chain(), NOW);
+  assert.equal(snap.frontExpiry, "2026-12-23");
+  assert.equal(snap.frontPutWall, 90);
+  assert.notEqual(snap.callWall, snap.frontCallWall);
+});
+
+test("Deribit parser reads instrument, converts mark IV, and survives a timeout", async () => {
+  assert.deepEqual(parseDeribitInstrument("BTC-25DEC26-50000-C"), {
+    root: "BTC",
+    expiry: "2026-12-25",
+    call: true,
+    strike: 50000,
+  });
+  const parsed = parseDeribitChain(
+    {
+      result: [
+        {
+          instrument_name: "BTC-25DEC26-48000-P",
+          open_interest: 12,
+          mark_iv: 55,
+          underlying_price: 49000,
+        },
+        {
+          instrument_name: "BTC-25DEC26-50000-C",
+          open_interest: 20,
+          mark_iv: 50,
+          underlying_price: 49000,
+        },
+      ],
+    },
+    GAMMA_TICKERS.find((ticker) => ticker.id === "BTC")!,
+  );
+  assert.equal(parsed?.spot, 49000);
+  assert.equal(parsed?.contracts[0]?.iv, 0.55);
+  const down = await fetchGammaLevels("ETH", async () => {
+    throw new Error("Deribit timed out");
+  }, NOW);
+  assert.equal(down.ok, false);
+  assert.match(down.error ?? "", /timed out/);
 });

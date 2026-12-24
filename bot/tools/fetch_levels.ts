@@ -12,9 +12,9 @@ export default defineTool({
     Compute today's institutional levels for the strategy watchlist:
     PDH/PDL, Asia and London highs and lows, session VWAP with 1 and 2 sigma bands,
     volume-profile POC/VAH/VAL, VWAP z-score, Hyperliquid L2 walls for mapped crypto perps,
-    and CBOE dealer gamma walls, flip, regime, and strike ladder for SPX, SPY, QQQ, GLD, USO, IWM, NVDA, TSLA, and AMD.
-    Public Yahoo, Hyperliquid, and CBOE data only. Read-only. Never places an order.
-    If Yahoo volume is missing, volumeAvailable is false. If Hyperliquid or CBOE is down, that feed is marked unavailable.
+    and dealer gamma walls, front-expiry walls, flip, regime, and strike ladder for CBOE names plus Deribit BTC and ETH.
+    Public Yahoo, Hyperliquid, CBOE, and Deribit data only. Read-only. Never places an order.
+    If Yahoo volume is missing, volumeAvailable is false. If Hyperliquid, CBOE, or Deribit is down, that feed is marked unavailable.
   `,
   inputSchema: z.object({
     ids: z

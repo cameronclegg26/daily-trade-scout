@@ -35,10 +35,12 @@ npm run levels        # today's PDH/PDL, session VWAP, volume profile, z-score, 
 npm run levels -- --ladder --symbol QQQ
 npm run ladder        # gamma summary plus a strike-by-strike ladder
 npm run ladder -- QQQ
+npm run ladder -- BTC
+npm run replay        # one-year research replay of baseline vs filtered exits
 npm test              # unit tests for levels, order flow, gamma, ladder, and unchanged A / A+ grading
 ```
 
-`scanner/quantLevels.ts` computes session VWAP (±1σ / ±2σ) from the London day, plus volume-profile POC / VAH / VAL. If Yahoo volume is missing or zero, the row is flagged `volume unavailable` and the scan still grades. `scanner/orderFlow.ts` reads Hyperliquid's public `l2Book` and `recentTrades` for BTC, ETH, SOL, XRP, ZEC, and HYPE. A timeout or rate limit leaves order flow unavailable and does not stop the scanner. `scanner/gammaLevels.ts` reads CBOE's free delayed option chains for SPX, SPY, QQQ, GLD, USO, IWM, NVDA, TSLA, and AMD and prints call wall, put wall, gamma flip, net GEX, regime, and an optional strike ladder. One failed ticker does not stop the rest of the board. These figures are research only. They do not change the A / A+ trigger rules.
+`scanner/quantLevels.ts` computes session VWAP (±1σ / ±2σ) from the London day, plus volume-profile POC / VAH / VAL. If Yahoo volume is missing or zero, the row is flagged `volume unavailable` and the scan still grades. `scanner/orderFlow.ts` reads Hyperliquid's public `l2Book` and `recentTrades` for BTC, ETH, SOL, XRP, ZEC, and HYPE. A timeout or rate limit leaves order flow unavailable and does not stop the scanner. `scanner/gammaLevels.ts` reads CBOE's free delayed option chains for SPX, SPY, QQQ, GLD, USO, IWM, NVDA, TSLA, and AMD, plus Deribit's public BTC and ETH option summaries. It prints near-term and front-expiry call wall, put wall, gamma flip, net GEX, regime, and an optional strike ladder. Deribit does not publish gamma on that summary, so gamma is computed from mark IV. One failed ticker does not stop the rest of the board. These figures are research only. They do not change the A / A+ trigger rules.
 
 `NTFY_TOPIC` in `.env` sends that same line to `https://ntfy.sh/<topic>`. Leave it empty and push stays off. The topic is 1–64 letters, digits, `_`, or `-`.
 
