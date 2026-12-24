@@ -11,6 +11,7 @@
     "scan": "tsx scanner/scan.ts",
     "scan:loop": "tsx scanner/scan.ts --loop",
     "levels": "tsx scanner/levels.ts",
+    "ladder": "tsx scanner/levels.ts --ladder",
     "test": "tsx --test scanner/*.test.ts",
     "validate": "agent-sdk validate --dir .",
     "dev": "agent-sdk dev",

@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  GAMMA_TICKERS,
   blackScholesGamma,
+  buildGammaLadder,
   callWall,
   computeGammaLevels,
   dealerGex,
+  fetchGammaBoard,
   fetchGammaLevels,
+  formatGammaLadder,
+  formatHedgeMillions,
   gammaFlip,
   gammaRegime,
   parseOcc,
@@ -131,4 +136,60 @@ test("fetchGammaLevels uses CBOE gamma and skips adjusted roots", async () => {
   assert.equal(snap.ok, true);
   assert.equal(snap.callWall, 110);
   assert.equal(snap.putWall, 90);
+  assert.ok(snap.ladder.length > 0);
+});
+
+test("gamma board includes Vest names and keeps going when one ticker fails", async () => {
+  assert.deepEqual(
+    GAMMA_TICKERS.map((ticker) => ticker.id),
+    ["SPX", "SPY", "QQQ", "GLD", "USO", "IWM", "NVDA", "TSLA", "AMD"],
+  );
+  const board = await fetchGammaBoard(async (url) => {
+    if (url.includes("/NVDA.json")) throw new Error("CBOE timed out");
+    const symbol = url.includes("/IWM.json") ? "IWM" : url.includes("/TSLA.json") ? "TSLA" : "SPY";
+    return {
+      data: {
+        current_price: 100,
+        options: [
+          { option: `${symbol}261223P00090000`, open_interest: 8000, gamma: 0.04, iv: 0.2 },
+          { option: `${symbol}261223C00110000`, open_interest: 9000, gamma: 0.05, iv: 0.2 },
+        ],
+      },
+    };
+  }, NOW, ["IWM", "NVDA", "TSLA"]);
+  assert.equal(board.length, 3);
+  assert.equal(board[0]?.id, "IWM");
+  assert.equal(board[0]?.ok, true);
+  assert.equal(board[1]?.id, "NVDA");
+  assert.equal(board[1]?.ok, false);
+  assert.match(board[1]?.error ?? "", /timed out/);
+  assert.equal(board[2]?.id, "TSLA");
+  assert.equal(board[2]?.ok, true);
+});
+
+test("gamma ladder keeps the closest strikes, sorts high to low, and tags roles", () => {
+  const rows = [
+    { strike: 90, callGex: 1e6, putGex: -9e6, netGex: -8e6 },
+    { strike: 95, callGex: 2e6, putGex: -3e6, netGex: -1e6 },
+    { strike: 100, callGex: 4e6, putGex: -2e6, netGex: 2e6 },
+    { strike: 105, callGex: 3e6, putGex: -1e6, netGex: 2e6 },
+    { strike: 110, callGex: 8e6, putGex: -1e6, netGex: 7e6 },
+    { strike: 130, callGex: 1e6, putGex: -0.2e6, netGex: 0.8e6 },
+  ];
+  const ladder = buildGammaLadder(rows, 101, { callWall: 110, putWall: 90, gammaFlip: 96 }, 4);
+  assert.deepEqual(
+    ladder.map((rung) => rung.strike),
+    [110, 105, 100, 95],
+  );
+  assert.equal(ladder.find((rung) => rung.closestToSpot)?.strike, 100);
+  assert.equal(ladder.find((rung) => rung.strike === 110)?.role, "Call Wall");
+  assert.equal(ladder.find((rung) => rung.strike === 95)?.role, "Gamma Flip");
+  assert.equal(ladder.find((rung) => rung.strike === 105)?.role, "Pin / Brake");
+  assert.equal(formatHedgeMillions(8e6), "+$8.00M");
+  assert.equal(formatHedgeMillions(-9e6), "-$9.00M");
+  const snap = computeGammaLevels(SPY, 100, chain(), NOW);
+  const text = formatGammaLadder(snap).join("\n");
+  assert.match(text, /STRIKE/);
+  assert.match(text, /Call Wall|Put Wall|Pin \/ Brake|Accel Zone|Gamma Flip/);
+  assert.match(text, />/);
 });

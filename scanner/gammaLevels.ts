@@ -8,7 +8,7 @@ const RISK_FREE = 0.04;
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
-export type GammaTickerId = "SPX" | "SPY" | "QQQ" | "GLD" | "USO";
+export type GammaTickerId = "SPX" | "SPY" | "QQQ" | "GLD" | "USO" | "IWM" | "NVDA" | "TSLA" | "AMD";
 
 export type GammaTicker = {
   id: GammaTickerId;
@@ -24,9 +24,15 @@ export const GAMMA_TICKERS: readonly GammaTicker[] = [
   { id: "QQQ", cboe: "QQQ", roots: ["QQQ"], label: "Nasdaq 100", digits: 2 },
   { id: "GLD", cboe: "GLD", roots: ["GLD"], label: "Gold", digits: 2 },
   { id: "USO", cboe: "USO", roots: ["USO"], label: "Oil", digits: 2 },
+  { id: "IWM", cboe: "IWM", roots: ["IWM"], label: "Russell 2000", digits: 2 },
+  { id: "NVDA", cboe: "NVDA", roots: ["NVDA"], label: "NVIDIA", digits: 2 },
+  { id: "TSLA", cboe: "TSLA", roots: ["TSLA"], label: "Tesla", digits: 2 },
+  { id: "AMD", cboe: "AMD", roots: ["AMD"], label: "AMD", digits: 2 },
 ];
 
 export type GammaRegime = "POSITIVE_GAMMA" | "NEGATIVE_GAMMA";
+export type GammaRole = "Call Wall" | "Put Wall" | "Gamma Flip" | "Pin / Brake" | "Accel Zone";
+export const LADDER_RUNGS = 10;
 
 export type OccContract = {
   root: string;
@@ -51,6 +57,15 @@ export type StrikeGex = {
   netGex: number;
 };
 
+export type GammaLadderRung = {
+  strike: number;
+  closestToSpot: boolean;
+  callHedge: number;
+  putHedge: number;
+  netHedge: number;
+  role: GammaRole;
+};
+
 export type GammaSnapshot = {
   id: string;
   label: string;
@@ -64,6 +79,7 @@ export type GammaSnapshot = {
   netGex: number | null;
   regime: GammaRegime | null;
   contracts: number;
+  ladder: GammaLadderRung[];
 };
 
 export type ChainGetter = (url: string) => Promise<unknown>;
@@ -197,6 +213,11 @@ export function computeGammaLevels(
   const near = contracts.filter((contract) => expirations.includes(contract.expiry) && contract.openInterest > 0);
   const rows = strikeGex(near, spot, now);
   const total = netGex(rows);
+  const walls = {
+    callWall: callWall(rows, spot),
+    putWall: putWall(rows, spot),
+    gammaFlip: gammaFlip(near, spot, now, rows),
+  };
   return {
     id: ticker.id,
     label: ticker.label,
@@ -204,13 +225,61 @@ export function computeGammaLevels(
     error: rows.length > 0 && spot > 0 ? null : "no usable near-term gamma",
     spot,
     expirations,
-    callWall: callWall(rows, spot),
-    putWall: putWall(rows, spot),
-    gammaFlip: gammaFlip(near, spot, now, rows),
+    callWall: walls.callWall,
+    putWall: walls.putWall,
+    gammaFlip: walls.gammaFlip,
     netGex: rows.length > 0 ? total : null,
     regime: rows.length > 0 ? gammaRegime(total) : null,
     contracts: near.length,
+    ladder: buildGammaLadder(rows, spot, walls),
   };
+}
+
+export function buildGammaLadder(
+  rows: readonly StrikeGex[],
+  spot: number,
+  marks: { callWall: number | null; putWall: number | null; gammaFlip: number | null },
+  limit = LADDER_RUNGS,
+): GammaLadderRung[] {
+  if (!(spot > 0) || rows.length === 0) return [];
+  const closest = [...rows].sort((a, b) => Math.abs(a.strike - spot) - Math.abs(b.strike - spot) || a.strike - b.strike);
+  const picked = closest.slice(0, Math.max(1, Math.min(limit, closest.length)));
+  const nearestStrike = picked[0]?.strike ?? null;
+  const flipStrike = nearestTo(picked, marks.gammaFlip);
+  return picked
+    .slice()
+    .sort((a, b) => b.strike - a.strike)
+    .map((row) => ({
+      strike: row.strike,
+      closestToSpot: nearestStrike != null && row.strike === nearestStrike,
+      callHedge: row.callGex,
+      putHedge: row.putGex,
+      netHedge: row.netGex,
+      role: ladderRole(row, marks, flipStrike),
+    }));
+}
+
+export function formatHedgeMillions(value: number): string {
+  const millions = value / 1_000_000;
+  const sign = millions > 0 ? "+" : millions < 0 ? "-" : "";
+  return `${sign}$${Math.abs(millions).toFixed(2)}M`;
+}
+
+export function formatGammaLadder(snapshot: GammaSnapshot): string[] {
+  if (!snapshot.ok || snapshot.ladder.length === 0) {
+    return [`${snapshot.id} ladder unavailable${snapshot.error ? ` | ${snapshot.error}` : ""}`];
+  }
+  const lines = [
+    `${snapshot.id} ${snapshot.label} | spot ${snapshot.spot?.toFixed(2) ?? "-"} | ${snapshot.regime ?? "-"}`,
+    "STRIKE     CALL_HEDGE   PUT_HEDGE    NET_HEDGE    ROLE",
+  ];
+  for (const rung of snapshot.ladder) {
+    const mark = rung.closestToSpot ? ">" : " ";
+    lines.push(
+      `${mark}${rung.strike.toFixed(2).padEnd(9)} ${formatHedgeMillions(rung.callHedge).padEnd(12)} ${formatHedgeMillions(rung.putHedge).padEnd(12)} ${formatHedgeMillions(rung.netHedge).padEnd(12)} ${rung.role}`,
+    );
+  }
+  return lines;
 }
 
 export function parseCboeChain(
@@ -256,6 +325,7 @@ export function unavailableGamma(ticker: GammaTicker, error: string): GammaSnaps
     netGex: null,
     regime: null,
     contracts: 0,
+    ladder: [],
   };
 }
 
@@ -282,10 +352,21 @@ export async function fetchGammaLevels(
   }
 }
 
-export async function fetchGammaBoard(getter: ChainGetter = getCboeJson, now = new Date()): Promise<GammaSnapshot[]> {
-  const out: GammaSnapshot[] = [];
-  for (const ticker of GAMMA_TICKERS) {
-    out.push(await fetchGammaLevels(ticker.id, getter, now));
+export async function fetchGammaBoard(
+  getter: ChainGetter = getCboeJson,
+  now = new Date(),
+  ids?: readonly string[],
+): Promise<GammaSnapshot[]> {
+  const selected = selectGammaTickers(ids);
+  return Promise.all(selected.map((ticker) => fetchGammaLevels(ticker.id, getter, now)));
+}
+
+export function selectGammaTickers(ids?: readonly string[]): GammaTicker[] {
+  if (!ids || ids.length === 0) return [...GAMMA_TICKERS];
+  const out: GammaTicker[] = [];
+  for (const raw of ids) {
+    const ticker = gammaTicker(raw);
+    if (ticker && !out.some((item) => item.id === ticker.id)) out.push(ticker);
   }
   return out;
 }
@@ -385,4 +466,24 @@ function isMonthlyExpiry(date: string): boolean {
 
 function finite(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function nearestTo(rows: readonly StrikeGex[], price: number | null): number | null {
+  if (price == null || rows.length === 0) return null;
+  let best = rows[0]!;
+  for (const row of rows) {
+    if (Math.abs(row.strike - price) < Math.abs(best.strike - price)) best = row;
+  }
+  return best.strike;
+}
+
+function ladderRole(
+  row: StrikeGex,
+  marks: { callWall: number | null; putWall: number | null; gammaFlip: number | null },
+  flipStrike: number | null,
+): GammaRole {
+  if (marks.callWall != null && row.strike === marks.callWall) return "Call Wall";
+  if (marks.putWall != null && row.strike === marks.putWall) return "Put Wall";
+  if (flipStrike != null && row.strike === flipStrike) return "Gamma Flip";
+  return row.netGex >= 0 ? "Pin / Brake" : "Accel Zone";
 }

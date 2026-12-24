@@ -2,14 +2,51 @@
 
 import { londonClock } from "./clock.js";
 import { formatLevelCell, loadLiveConfluence, type ConfluenceSnapshot } from "./confluence.js";
-import { fetchGammaBoard, type GammaSnapshot } from "./gammaLevels.js";
+import {
+  fetchGammaBoard,
+  formatGammaLadder,
+  gammaTicker,
+  type GammaSnapshot,
+} from "./gammaLevels.js";
 import { perpCoin } from "./orderFlow.js";
 import { WATCHLIST, type Spec } from "./universe.js";
 
 const XRP: Spec = { id: "XRP", name: "XRP", yahoo: "XRP-USD", kind: "crypto", round: 0.01, digits: 4 };
 
 async function main(): Promise<void> {
+  const args = parseArgs(process.argv.slice(2));
+  if (args.symbol && !gammaTicker(args.symbol)) {
+    console.error(`Unknown gamma symbol ${args.symbol}. Use SPX, SPY, QQQ, GLD, USO, IWM, NVDA, TSLA, or AMD.`);
+    process.exitCode = 1;
+    return;
+  }
+
   const clock = londonClock(new Date());
+  if (!args.ladderOnly) {
+    await printLevels(clock);
+  } else {
+    console.log(`${clock.date} ${clock.label} UK | gamma ladder | research only, no orders`);
+  }
+
+  console.log("");
+  console.log("Dealer gamma from CBOE delayed chains (public, no key)");
+  const gamma = await fetchGammaBoard(undefined, new Date(), args.symbol ? [args.symbol] : undefined);
+  printTable(
+    ["SYM", "MKT", "SPOT", "CALL_WALL", "PUT_WALL", "FLIP", "NET_GEX", "REGIME", "NOTE"],
+    gamma.map((row) => gammaRow(row)),
+  );
+
+  if (args.ladder) {
+    for (const row of gamma) {
+      console.log("");
+      for (const line of formatGammaLadder(row)) console.log(line);
+    }
+  }
+
+  if (!args.ladderOnly) await printOrderFlow();
+}
+
+async function printLevels(clock: ReturnType<typeof londonClock>): Promise<void> {
   const universe = levelsUniverse();
   console.log(`${clock.date} ${clock.label} UK | institutional levels | research only, no orders`);
   const rows: Array<{ spec: Spec; snap: ConfluenceSnapshot | null; error: string | null }> = [];
@@ -21,7 +58,6 @@ async function main(): Promise<void> {
       rows.push({ spec, snap: null, error: err instanceof Error ? err.message : "fetch failed" });
     }
   }
-
   printTable(
     ["SYM", "PX", "PDH", "PDL", "ASIA_H", "ASIA_L", "LON_H", "LON_L", "VWAP", "+1s", "-1s", "+2s", "-2s", "POC", "VAH", "VAL", "Z", "VOL"],
     rows.map(({ spec, snap, error }) => {
@@ -49,39 +85,44 @@ async function main(): Promise<void> {
       ];
     }),
   );
+  lastRows = rows;
+}
 
+let lastRows: Array<{ spec: Spec; snap: ConfluenceSnapshot | null; error: string | null }> = [];
+
+async function printOrderFlow(): Promise<void> {
+  const crypto = lastRows.filter((row) => perpCoin(row.spec.id));
+  if (crypto.length === 0) return;
   console.log("");
-  console.log("Dealer gamma from CBOE delayed chains (public, no key)");
-  const gamma = await fetchGammaBoard();
+  console.log("Hyperliquid L2 walls and imbalance (public, no key)");
   printTable(
-    ["SYM", "MKT", "SPOT", "CALL_WALL", "PUT_WALL", "FLIP", "NET_GEX", "REGIME", "NOTE"],
-    gamma.map((row) => gammaRow(row)),
+    ["SYM", "MID", "IMB", "RATIO", "BID_WALL", "ASK_WALL", "DELTA", "ABSORB", "NOTE"],
+    crypto.map(({ spec, snap, error }) => {
+      const flow = snap?.orderFlow;
+      if (!flow) return [spec.id, "-", "-", "-", "-", "-", "-", "-", error ?? "unavailable"];
+      if (!flow.ok) return [spec.id, "-", "-", "-", "-", "-", "-", "-", flow.error ?? "unavailable"];
+      return [
+        spec.id,
+        formatLevelCell(spec, flow.mid),
+        flow.imbalance == null ? "-" : flow.imbalance.toFixed(2),
+        flow.imbalanceRatio == null ? "-" : flow.imbalanceRatio.toFixed(2),
+        wallText(spec, flow.bidWalls[0]),
+        wallText(spec, flow.askWalls[0]),
+        flow.flow == null ? "-" : flow.flow.delta.toFixed(3),
+        flow.flow == null ? "-" : flow.flow.absorption.toFixed(2),
+        snap?.note ?? "",
+      ];
+    }),
   );
+}
 
-  const crypto = rows.filter((row) => perpCoin(row.spec.id));
-  if (crypto.length > 0) {
-    console.log("");
-    console.log("Hyperliquid L2 walls and imbalance (public, no key)");
-    printTable(
-      ["SYM", "MID", "IMB", "RATIO", "BID_WALL", "ASK_WALL", "DELTA", "ABSORB", "NOTE"],
-      crypto.map(({ spec, snap, error }) => {
-        const flow = snap?.orderFlow;
-        if (!flow) return [spec.id, "-", "-", "-", "-", "-", "-", "-", error ?? "unavailable"];
-        if (!flow.ok) return [spec.id, "-", "-", "-", "-", "-", "-", "-", flow.error ?? "unavailable"];
-        return [
-          spec.id,
-          formatLevelCell(spec, flow.mid),
-          flow.imbalance == null ? "-" : flow.imbalance.toFixed(2),
-          flow.imbalanceRatio == null ? "-" : flow.imbalanceRatio.toFixed(2),
-          wallText(spec, flow.bidWalls[0]),
-          wallText(spec, flow.askWalls[0]),
-          flow.flow == null ? "-" : flow.flow.delta.toFixed(3),
-          flow.flow == null ? "-" : flow.flow.absorption.toFixed(2),
-          snap?.note ?? "",
-        ];
-      }),
-    );
-  }
+function parseArgs(argv: string[]): { ladder: boolean; ladderOnly: boolean; symbol: string | null } {
+  const ladder = argv.includes("--ladder") || process.env.npm_lifecycle_event === "ladder";
+  const symbolFlag = argv.findIndex((item) => item === "--symbol");
+  const flagged = symbolFlag >= 0 ? argv[symbolFlag + 1] : undefined;
+  const positional = argv.find((item) => !item.startsWith("-") && item !== flagged);
+  const symbol = (flagged ?? positional ?? "").trim().toUpperCase() || null;
+  return { ladder, ladderOnly: process.env.npm_lifecycle_event === "ladder", symbol };
 }
 
 function levelsUniverse(): Spec[] {
