@@ -1,6 +1,8 @@
 // Deterministic A / A+ / B grades. No model calls.
 
 import { londonClock, londonDate, timingBlock, type LondonClock } from "./clock.js";
+import { attachConfluence, type ConfluenceSnapshot } from "./confluence.js";
+import type { OrderFlowSnapshot } from "./orderFlow.js";
 import type { Bar } from "./yahoo.js";
 import { formatPrice, sizeText, type Spec } from "./universe.js";
 
@@ -28,6 +30,8 @@ export type SymbolPlan = {
   error: string | null;
   long: Setup;
   short: Setup;
+  /** Optional institutional levels. Does not change A / A+ grading. */
+  confluence?: ConfluenceSnapshot;
 };
 
 export type ScanContext = {
@@ -58,6 +62,7 @@ export function evaluateSymbol(
   h4: readonly Bar[],
   m15: readonly Bar[],
   ctx: ScanContext,
+  options?: { confluence?: boolean },
 ): SymbolPlan {
   const price = h1.at(-1)?.close ?? daily.at(-1)?.close ?? null;
   if (price == null) {
@@ -91,7 +96,27 @@ export function evaluateSymbol(
     h1Up: frames.h1.structure && frames.h1.dir === "up",
     clock: ctx.clock,
   });
-  return { symbol: spec.id, price, error: null, long, short };
+  return {
+    symbol: spec.id,
+    price,
+    error: null,
+    long,
+    short,
+    confluence: options?.confluence === false ? undefined : attachConfluence(spec, daily, m15, ctx.clock, price),
+  };
+}
+
+/** Same A / A+ path as evaluateSymbol, with optional live order-flow attached. */
+export function withOrderFlow(
+  plan: SymbolPlan,
+  spec: Spec,
+  daily: readonly Bar[],
+  m15: readonly Bar[],
+  clock: LondonClock,
+  orderFlow: OrderFlowSnapshot | null,
+): SymbolPlan {
+  if (plan.price == null) return plan;
+  return { ...plan, confluence: attachConfluence(spec, daily, m15, clock, plan.price, orderFlow) };
 }
 
 export function alertable(setup: Setup, clock: LondonClock): { ok: true } | { ok: false; reason: string } {

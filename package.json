@@ -10,6 +10,10 @@
     "check": "tsc --noEmit",
     "scan": "tsx scanner/scan.ts",
     "scan:loop": "tsx scanner/scan.ts --loop",
+    "levels": "tsx scanner/levels.ts",
+    "ladder": "tsx scanner/levels.ts --ladder",
+    "replay": "tsx scanner/replay.ts",
+    "test": "tsx --test scanner/*.test.ts",
     "validate": "agent-sdk validate --dir .",
     "dev": "agent-sdk dev",
     "info": "agent-sdk info --dir ."

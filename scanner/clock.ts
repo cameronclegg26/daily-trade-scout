@@ -14,7 +14,19 @@ export type LondonClock = {
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+const CLOCK_CACHE = new Map<number, LondonClock>();
+
 export function londonClock(now: Date): LondonClock {
+  const key = now.getTime();
+  const cached = CLOCK_CACHE.get(key);
+  if (cached) return cached;
+  const clock = computeLondonClock(now);
+  if (CLOCK_CACHE.size > 20_000) CLOCK_CACHE.clear();
+  CLOCK_CACHE.set(key, clock);
+  return clock;
+}
+
+function computeLondonClock(now: Date): LondonClock {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Europe/London",
     year: "numeric",
