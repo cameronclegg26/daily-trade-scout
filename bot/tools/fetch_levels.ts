@@ -10,7 +10,7 @@ const XRP: Spec = { id: "XRP", name: "XRP", yahoo: "XRP-USD", kind: "crypto", ro
 export default defineTool({
   description: prompt`
     Compute today's institutional levels for the strategy watchlist:
-    PDH/PDL, Asia and London highs and lows, session VWAP with 1 and 2 sigma bands,
+    PDH/PDL, Asia, London, and New York highs and lows, the 15-minute US opening range, session VWAP with 1 and 2 sigma bands,
     volume-profile POC/VAH/VAL, VWAP z-score, Hyperliquid L2 walls for mapped crypto perps,
     and dealer gamma walls, front-expiry walls, flip, regime, and strike ladder for CBOE names plus Deribit BTC and ETH.
     Public Yahoo, Hyperliquid, CBOE, and Deribit data only. Read-only. Never places an order.
@@ -44,6 +44,11 @@ export default defineTool({
           asiaLow: snap.levels.asiaLow,
           londonHigh: snap.levels.londonHigh,
           londonLow: snap.levels.londonLow,
+          nyHigh: snap.levels.nyHigh,
+          nyLow: snap.levels.nyLow,
+          nyDate: snap.levels.nyDate,
+          or15High: snap.levels.or15High,
+          or15Low: snap.levels.or15Low,
           vwap: snap.levels.vwap,
           profile: snap.levels.profile,
           zScore: snap.levels.zScore,

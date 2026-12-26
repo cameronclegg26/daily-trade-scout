@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { londonClock } from "./clock.js";
 import {
+  activeNySessionDate,
   computeQuantLevels,
   detectSweeps,
+  nyClock,
+  nySessionExtreme,
+  openingRangeBarsAvailable,
   proximityTo,
   sessionVwap,
   volumeAvailable,
@@ -121,4 +125,84 @@ test("computeQuantLevels reports PDH Asia London proximity and a PDH sweep", () 
     { name: "PDL", price: 100 },
   ]);
   assert.equal(near[0]?.name, "PDH");
+});
+
+test("NY session high and low follow America/New_York across winter and summer", () => {
+  assert.equal(nyClock(Date.parse("2026-12-23T14:30:00Z")).minutes, 9 * 60 + 30);
+  assert.equal(nyClock(Date.parse("2026-07-15T13:30:00Z")).minutes, 9 * 60 + 30);
+  const winter = [
+    bar("2026-12-23T14:15:00Z", 10, 11, 9, 10),
+    bar("2026-12-23T14:30:00Z", 10, 12, 9.5, 11),
+    bar("2026-12-23T15:00:00Z", 11, 13, 10, 12),
+    bar("2026-12-23T21:00:00Z", 12, 14, 11, 13),
+  ];
+  const summer = [
+    bar("2026-07-15T13:15:00Z", 20, 21, 19, 20),
+    bar("2026-07-15T13:30:00Z", 20, 22, 19.5, 21),
+    bar("2026-07-15T14:00:00Z", 21, 24, 20, 23),
+    bar("2026-07-15T20:00:00Z", 23, 25, 22, 24),
+  ];
+  assert.deepEqual(nySessionExtreme(winter, "2026-12-23", 9 * 60 + 30, 16 * 60), { high: 13, low: 9.5 });
+  assert.deepEqual(nySessionExtreme(summer, "2026-07-15", 9 * 60 + 30, 16 * 60), { high: 24, low: 19.5 });
+});
+
+test("before the NY open the board uses the prior NY session", () => {
+  const bars = [
+    bar("2026-12-22T14:30:00Z", 10, 15, 9, 12),
+    bar("2026-12-22T18:00:00Z", 12, 16, 11, 14),
+    bar("2026-12-23T13:00:00Z", 14, 14.5, 13.5, 14),
+  ];
+  assert.equal(activeNySessionDate(bars, Date.parse("2026-12-23T13:00:00Z")), "2026-12-22");
+  assert.equal(activeNySessionDate(bars, Date.parse("2026-12-22T16:00:00Z")), "2026-12-22");
+});
+
+test("OR15 uses the first 15 NY minutes only when 15m or 5m bars exist", () => {
+  const fine = [
+    bar("2026-12-23T14:30:00Z", 10, 11, 9.8, 10.5),
+    bar("2026-12-23T14:45:00Z", 10.5, 12, 10.4, 11.5),
+    bar("2026-12-23T15:00:00Z", 11.5, 12.5, 11, 12),
+  ];
+  const hourly = [
+    bar("2026-12-23T14:00:00Z", 10, 11, 9, 10),
+    bar("2026-12-23T15:00:00Z", 10, 13, 10, 12),
+  ];
+  assert.equal(openingRangeBarsAvailable(fine), true);
+  assert.equal(openingRangeBarsAvailable(hourly), false);
+  assert.deepEqual(nySessionExtreme(fine, "2026-12-23", 9 * 60 + 30, 9 * 60 + 45), { high: 11, low: 9.8 });
+  const clock = londonClock(new Date("2026-12-23T16:00:00Z"));
+  const levels = computeQuantLevels({
+    daily: [bar("2026-12-22T00:00:00Z", 10, 12, 9, 11)],
+    intraday: fine,
+    clock,
+    price: 12,
+  });
+  assert.equal(levels.or15High, 11);
+  assert.equal(levels.or15Low, 9.8);
+  assert.equal(levels.nyHigh, 12.5);
+  const coarse = computeQuantLevels({
+    daily: [bar("2026-12-22T00:00:00Z", 10, 12, 9, 11)],
+    intraday: hourly,
+    clock,
+    price: 12,
+  });
+  assert.equal(coarse.or15High, null);
+  assert.equal(coarse.or15Low, null);
+});
+
+test("NY high sweep is flagged with the other session sweeps", () => {
+  const bars = [
+    bar("2026-12-23T14:30:00Z", 100, 106, 99, 104),
+    bar("2026-12-23T16:00:00Z", 104, 105, 101, 102),
+  ];
+  const sweeps = detectSweeps(bars, 102, {
+    pdh: null,
+    pdl: null,
+    asiaHigh: null,
+    asiaLow: null,
+    londonHigh: null,
+    londonLow: null,
+    nyHigh: 105,
+    nyLow: 99,
+  });
+  assert.equal(sweeps.find((flag) => flag.name === "NY high")?.swept, true);
 });

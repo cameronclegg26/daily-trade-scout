@@ -8,6 +8,9 @@ export const ASIA_START_MIN = 0;
 export const ASIA_END_MIN = 8 * 60;
 export const LONDON_START_MIN = 8 * 60;
 export const LONDON_END_MIN = 16 * 60 + 30;
+export const NY_OPEN_MIN = 9 * 60 + 30;
+export const NY_CLOSE_MIN = 16 * 60;
+export const OR15_END_MIN = 9 * 60 + 45;
 export const VALUE_AREA_FRACTION = 0.7;
 const PROFILE_BINS = 48;
 
@@ -58,6 +61,11 @@ export type QuantLevels = {
   asiaLow: number | null;
   londonHigh: number | null;
   londonLow: number | null;
+  nyHigh: number | null;
+  nyLow: number | null;
+  nyDate: string | null;
+  or15High: number | null;
+  or15Low: number | null;
   vwap: SessionVwap;
   profile: VolumeProfile;
   zScore: number | null;
@@ -221,6 +229,78 @@ export function priorDayLevels(daily: readonly Bar[], date: string): { pdh: numb
   return { pdh: previous.high, pdl: previous.low };
 }
 
+export type NyClock = {
+  date: string;
+  weekday: number;
+  minutes: number;
+};
+
+export function nyClock(timeMs: number): NyClock {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    weekday: "short",
+    hourCycle: "h23",
+  }).formatToParts(new Date(timeMs));
+  const read = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  let hour = Number(read("hour"));
+  if (hour === 24) hour = 0;
+  const weekdayName = read("weekday").slice(0, 3);
+  const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  return {
+    date: `${read("year")}-${read("month")}-${read("day")}`,
+    weekday: Math.max(0, weekdays.indexOf(weekdayName)),
+    minutes: hour * 60 + Number(read("minute")),
+  };
+}
+
+export function nySessionExtreme(
+  bars: readonly Bar[],
+  date: string,
+  startMin: number,
+  endMin: number,
+): { high: number; low: number } | null {
+  const inside = bars.filter((bar) => {
+    const clock = nyClock(bar.time);
+    return clock.date === date && clock.minutes >= startMin && clock.minutes < endMin;
+  });
+  if (inside.length === 0) return null;
+  return {
+    high: Math.max(...inside.map((bar) => bar.high)),
+    low: Math.min(...inside.map((bar) => bar.low)),
+  };
+}
+
+export function activeNySessionDate(bars: readonly Bar[], nowMs: number): string | null {
+  const now = nyClock(nowMs);
+  const todayOpen = now.weekday >= 1 && now.weekday <= 5 && now.minutes >= NY_OPEN_MIN;
+  if (todayOpen && nySessionExtreme(bars, now.date, NY_OPEN_MIN, NY_CLOSE_MIN)) return now.date;
+  const dates = [...new Set(bars.map((bar) => nyClock(bar.time).date))].sort();
+  for (let i = dates.length - 1; i >= 0; i--) {
+    const date = dates[i]!;
+    if (date > now.date) continue;
+    if (date === now.date && !todayOpen) continue;
+    if (nySessionExtreme(bars, date, NY_OPEN_MIN, NY_CLOSE_MIN)) return date;
+  }
+  return null;
+}
+
+export function openingRangeBarsAvailable(bars: readonly Bar[]): boolean {
+  if (bars.length < 2) return bars.length === 1;
+  const gaps: number[] = [];
+  for (let i = 1; i < bars.length; i++) {
+    const gap = bars[i]!.time - bars[i - 1]!.time;
+    if (gap > 0) gaps.push(gap);
+  }
+  if (gaps.length === 0) return false;
+  gaps.sort((a, b) => a - b);
+  return (gaps[0] ?? Infinity) <= 15 * 60 * 1000;
+}
+
 export function sessionExtreme(
   bars: readonly Bar[],
   date: string,
@@ -254,7 +334,16 @@ export function proximityTo(price: number, levels: readonly NamedLevel[]): Level
 export function detectSweeps(
   bars: readonly Bar[],
   price: number,
-  levels: { pdh: number | null; pdl: number | null; asiaHigh: number | null; asiaLow: number | null; londonHigh: number | null; londonLow: number | null },
+  levels: {
+    pdh: number | null;
+    pdl: number | null;
+    asiaHigh: number | null;
+    asiaLow: number | null;
+    londonHigh: number | null;
+    londonLow: number | null;
+    nyHigh?: number | null;
+    nyLow?: number | null;
+  },
 ): SweepFlag[] {
   if (bars.length === 0) return [];
   const high = Math.max(...bars.map((bar) => bar.high));
@@ -264,11 +353,13 @@ export function detectSweeps(
     ["PDH", levels.pdh],
     ["Asia high", levels.asiaHigh],
     ["London high", levels.londonHigh],
+    ["NY high", levels.nyHigh ?? null],
   ];
   const lows: Array<[string, number | null]> = [
     ["PDL", levels.pdl],
     ["Asia low", levels.asiaLow],
     ["London low", levels.londonLow],
+    ["NY low", levels.nyLow ?? null],
   ];
   for (const [name, level] of highs) {
     if (level == null) continue;
@@ -286,6 +377,7 @@ export function computeQuantLevels(input: {
   intraday: readonly Bar[];
   clock: LondonClock;
   price?: number | null;
+  now?: Date;
 }): QuantLevels {
   const date = input.clock.date;
   const today = sessionBars(input.intraday, date);
@@ -293,6 +385,13 @@ export function computeQuantLevels(input: {
   const prior = priorDayLevels(input.daily, date);
   const asia = sessionExtreme(input.intraday, date, ASIA_START_MIN, ASIA_END_MIN);
   const london = sessionExtreme(input.intraday, date, LONDON_START_MIN, LONDON_END_MIN);
+  const nowMs = input.now?.getTime() ?? input.intraday.at(-1)?.time ?? input.daily.at(-1)?.time ?? Date.now();
+  const nyDate = activeNySessionDate(input.intraday, nowMs);
+  const ny = nyDate ? nySessionExtreme(input.intraday, nyDate, NY_OPEN_MIN, NY_CLOSE_MIN) : null;
+  const or15 =
+    nyDate && openingRangeBarsAvailable(input.intraday)
+      ? nySessionExtreme(input.intraday, nyDate, NY_OPEN_MIN, OR15_END_MIN)
+      : null;
   const vwap = sessionVwap(today);
   const profile = volumeProfile(today);
   const named: NamedLevel[] = [];
@@ -302,6 +401,10 @@ export function computeQuantLevels(input: {
   pushLevel(named, "Asia low", asia?.low ?? null);
   pushLevel(named, "London high", london?.high ?? null);
   pushLevel(named, "London low", london?.low ?? null);
+  pushLevel(named, "NY high", ny?.high ?? null);
+  pushLevel(named, "NY low", ny?.low ?? null);
+  pushLevel(named, "OR15 high", or15?.high ?? null);
+  pushLevel(named, "OR15 low", or15?.low ?? null);
   pushLevel(named, "VWAP", vwap.vwap);
   pushLevel(named, "POC", profile.poc);
   pushLevel(named, "VAH", profile.vah);
@@ -316,19 +419,40 @@ export function computeQuantLevels(input: {
     asiaLow: asia?.low ?? null,
     londonHigh: london?.high ?? null,
     londonLow: london?.low ?? null,
+    nyHigh: ny?.high ?? null,
+    nyLow: ny?.low ?? null,
+    nyDate,
+    or15High: or15?.high ?? null,
+    or15Low: or15?.low ?? null,
     vwap,
     profile,
     zScore: vwapZScore(price, vwap),
     proximity,
     nearest: proximity[0] ?? null,
-    sweeps: detectSweeps(today, price, {
-      pdh: prior.pdh,
-      pdl: prior.pdl,
-      asiaHigh: asia?.high ?? null,
-      asiaLow: asia?.low ?? null,
-      londonHigh: london?.high ?? null,
-      londonLow: london?.low ?? null,
-    }),
+    sweeps: [
+      ...detectSweeps(today, price, {
+        pdh: prior.pdh,
+        pdl: prior.pdl,
+        asiaHigh: asia?.high ?? null,
+        asiaLow: asia?.low ?? null,
+        londonHigh: london?.high ?? null,
+        londonLow: london?.low ?? null,
+      }),
+      ...detectSweeps(
+        nyDate ? input.intraday.filter((bar) => nyClock(bar.time).date === nyDate) : [],
+        price,
+        {
+          pdh: null,
+          pdl: null,
+          asiaHigh: null,
+          asiaLow: null,
+          londonHigh: null,
+          londonLow: null,
+          nyHigh: ny?.high ?? null,
+          nyLow: ny?.low ?? null,
+        },
+      ),
+    ],
     volumeAvailable: vwap.volumeAvailable || profile.volumeAvailable,
   };
 }

@@ -59,9 +59,9 @@ async function printLevels(clock: ReturnType<typeof londonClock>): Promise<void>
     }
   }
   printTable(
-    ["SYM", "PX", "PDH", "PDL", "ASIA_H", "ASIA_L", "LON_H", "LON_L", "VWAP", "+1s", "-1s", "+2s", "-2s", "POC", "VAH", "VAL", "Z", "VOL"],
+    ["SYM", "PX", "PDH", "PDL", "ASIA_H", "ASIA_L", "LON_H", "LON_L", "NY_H", "NY_L", "OR15_H", "OR15_L", "VWAP", "+1s", "-1s", "+2s", "-2s", "POC", "VAH", "VAL", "Z", "VOL"],
     rows.map(({ spec, snap, error }) => {
-      if (!snap) return [spec.id, error ?? "error", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-"];
+      if (!snap) return [spec.id, error ?? "error", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-"];
       const lv = snap.levels;
       return [
         spec.id,
@@ -72,6 +72,10 @@ async function printLevels(clock: ReturnType<typeof londonClock>): Promise<void>
         formatLevelCell(spec, lv.asiaLow),
         formatLevelCell(spec, lv.londonHigh),
         formatLevelCell(spec, lv.londonLow),
+        formatLevelCell(spec, lv.nyHigh),
+        formatLevelCell(spec, lv.nyLow),
+        formatLevelCell(spec, lv.or15High),
+        formatLevelCell(spec, lv.or15Low),
         formatLevelCell(spec, lv.vwap.vwap),
         formatLevelCell(spec, lv.vwap.upper1),
         formatLevelCell(spec, lv.vwap.lower1),

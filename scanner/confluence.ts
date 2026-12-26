@@ -23,6 +23,17 @@ export function levelsFromBars(
   return computeQuantLevels({ daily, intraday, clock, price });
 }
 
+export function levelsFromBarsAt(
+  spec: Spec,
+  daily: readonly Bar[],
+  intraday: readonly Bar[],
+  clock: LondonClock,
+  price: number | null | undefined,
+  now: Date,
+): QuantLevels {
+  return computeQuantLevels({ daily, intraday, clock, price, now });
+}
+
 export function confluenceNote(levels: QuantLevels, orderFlow: OrderFlowSnapshot | null): string {
   const parts: string[] = [];
   if (levels.zScore != null) parts.push(`z ${levels.zScore.toFixed(2)}`);
@@ -46,7 +57,7 @@ export function attachConfluence(
   price: number | null,
   orderFlow: OrderFlowSnapshot | null = null,
 ): ConfluenceSnapshot {
-  const levels = levelsFromBars(spec, daily, intraday, clock, price);
+  const levels = computeQuantLevels({ daily, intraday, clock, price });
   return {
     symbol: spec.id,
     levels,
@@ -68,7 +79,13 @@ export async function loadLiveConfluence(spec: Spec, now = new Date()): Promise<
   if (perpCoin(spec.id)) {
     orderFlow = await fetchOrderFlow(spec.id);
   }
-  return attachConfluence(spec, daily, intraday, clock, price, orderFlow);
+  const levels = levelsFromBarsAt(spec, daily, intraday, clock, price, now);
+  return {
+    symbol: spec.id,
+    levels,
+    orderFlow,
+    note: confluenceNote(levels, orderFlow),
+  };
 }
 
 export function formatLevelCell(spec: Spec, value: number | null): string {
