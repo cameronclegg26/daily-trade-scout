@@ -4,4 +4,8 @@ node_modules
 .agent-serve
 memory
 scanner/state.json
+bot/trader/state.json
 alerts/20*.md
+logs/*.csv
+logs/*.log
+STOP

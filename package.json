@@ -13,7 +13,12 @@
     "levels": "tsx scanner/levels.ts",
     "ladder": "tsx scanner/levels.ts --ladder",
     "replay": "tsx scanner/replay.ts",
-    "test": "tsx --test scanner/*.test.ts",
+    "trader": "tsx bot/trader/trader.ts",
+    "trader:paper": "tsx bot/trader/trader.ts",
+    "trader:live": "tsx bot/trader/trader.ts --confirm-live",
+    "trader:kill": "tsx bot/trader/kill-cli.ts",
+    "trader:report": "tsx bot/trader/report-cli.ts",
+    "test": "tsx --test scanner/*.test.ts bot/vest/*.test.ts bot/trader/*.test.ts",
     "validate": "agent-sdk validate --dir .",
     "dev": "agent-sdk dev",
     "info": "agent-sdk info --dir ."
