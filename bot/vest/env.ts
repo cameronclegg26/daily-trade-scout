@@ -36,7 +36,13 @@ export function envNumber(name: string, fallback: number): number {
 
 export function redactSecrets(text: string): string {
   let out = text;
-  for (const name of ["VEST_API_KEY", "VEST_SIGNING_KEY", "VEST_PRIMARY_KEY", "TELEGRAM_BOT_TOKEN"]) {
+  for (const name of [
+    "VEST_API_KEY",
+    "VEST_SIGNING_KEY",
+    "VEST_PRIMARY_KEY",
+    "VEST_PRIMARY_PRIVATE_KEY",
+    "TELEGRAM_BOT_TOKEN",
+  ]) {
     const value = envString(name);
     if (value.length >= 6) out = out.split(value).join(`[${name}]`);
   }

@@ -39,6 +39,7 @@ npm run ladder -- BTC
 npm run replay        # one-year research replay of baseline vs filtered exits
 npm run trader        # Vest Primary paper loop, live market data, no orders
 npm run trader:report # paper and live closed-trade summary
+npm run trader:register # one-time Vest API key registration
 npm test              # unit tests for levels, order flow, gamma, ladder, trader, and A / A+ grading
 ```
 
@@ -48,7 +49,7 @@ npm test              # unit tests for levels, order flow, gamma, ladder, trader
 
 Paper is the default (`MODE=paper`). Live orders need `MODE=live` and `--confirm-live`. On Windows, `start-trader-paper.bat` runs paper and `start-trader-live.bat` runs live. Hard caps stay in code: 0.25% default risk, 0.5% max, 5x leverage, attached stop, daily -2R / 2 losses / +3R, one position per symbol, two total, 15:15–20:30 UK entries, holiday gate, and a `STOP` file or `npm run trader:kill`.
 
-Create a Vest API key and signing key on the Primary account, copy `.env.example` to `.env`, and fill `VEST_API_KEY`, `VEST_PRIMARY_ADDR`, `VEST_SIGNING_KEY`, and `VEST_ACCOUNT_GROUP`. Optional Telegram keys send entry, exit, and daily-stop notices.
+Vest has no UI for API keys. Copy `.env.example` to `.env`, put the Primary wallet key in `VEST_PRIMARY_PRIVATE_KEY` once, then run `npm run trader:register` or double-click `register-vest-key.bat`. The helper derives the Primary address, creates a signing key, calls `POST /register`, writes `VEST_PRIMARY_ADDR`, `VEST_SIGNING_KEY`, `VEST_API_KEY`, and `VEST_ACCOUNT_GROUP`, then deletes the Primary private key line. Optional Telegram keys send entry, exit, and daily-stop notices.
 
 `scanner/quantLevels.ts` computes session VWAP (±1σ / ±2σ) from the London day, plus volume-profile POC / VAH / VAL. If Yahoo volume is missing or zero, the row is flagged `volume unavailable` and the scan still grades. `scanner/orderFlow.ts` reads Hyperliquid's public `l2Book` and `recentTrades` for BTC, ETH, SOL, XRP, ZEC, and HYPE. A timeout or rate limit leaves order flow unavailable and does not stop the scanner. `scanner/gammaLevels.ts` reads CBOE's free delayed option chains for SPX, SPY, QQQ, GLD, USO, IWM, NVDA, TSLA, and AMD, plus Deribit's public BTC and ETH option summaries. It prints near-term and front-expiry call wall, put wall, gamma flip, net GEX, regime, and an optional strike ladder. Deribit does not publish gamma on that summary, so gamma is computed from mark IV. One failed ticker does not stop the rest of the board. These figures are research only. They do not change the A / A+ trigger rules.
 
